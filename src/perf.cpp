@@ -74,7 +74,7 @@ void PerfLogging::print() {
 
   while (pe != 0) {
     Log.notice(F("PERF: %s %ums" CR), pe->key,
-               static_cast<unsigned int>(pe->max));
+               static_cast<uint64_t>(pe->max));
     pe = pe->next;
   }
 }
