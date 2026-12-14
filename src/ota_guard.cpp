@@ -156,7 +156,7 @@ const OtaBootloaderInfo& OtaGuard::checkBootloader() {
 
   if (_bootloader.hasDescriptor) {
     Log.notice(F("OTAG: Bootloader version %u, idf %s, built %s." CR),
-               static_cast<uint64_t>(_bootloader.version),
+               static_cast<unsigned int>(_bootloader.version),
                _bootloader.idfVersion.c_str(),
                _bootloader.buildDate.c_str());
   } else {
