@@ -82,6 +82,7 @@ when using asyncwebserver its also recommended to add
 - ESPFWK_DISABLE_LOG_TIMESTAMP, Dont print timestamp if NTP is synced
 - ESPFWK_PSYCHIC_HTTP, use alternative webserver with SSL support (does not work on ESP8266)
 - ESPFWK_PSYCHIC_SSL, use SSL if cert and key is in filesystem (does not work on ESP8266)
+- ESPFWK_SETUP_HTTPS, requires ESPFWK_PSYCHIC_SSL. When https is active the device must have an admin password and the setup mode uses https, see below
 - ESPFWK_DISABLE_WEBSERVER, exclude webserver from build
 - ESPFWK_DISABLE_WIFI, exclude wifi classes from build
 
@@ -400,6 +401,25 @@ void loop() {
 
 ## class BaseWebServer2
 To create a webserver using the PsychicWebServer (ESP32 Only) you need to create your own class that inherits from the base class. 
+
+### ESPFWK_SETUP_HTTPS
+With this flag the web server enforces that https is never used without an admin password, and that the password is
+never sent over http. It only has an effect when https is active (certificate and key found, not skipped with `skipSSL`).
+
+- While `getAdminPass()` is empty the device is "unclaimed". `isAuthenticated()` and `/api/auth` refuse everything with
+  `403 {"claimed":false}`, only `/api/admin/password` and the calls that never needed a login (`/api/ping`, the ones your
+  class leaves open) are accepted.
+- `POST /api/admin/password` with `{"password":"..."}` sets the password (8 to 64 characters, `ESPFWK_ADMIN_PASS_MIN_LENGTH`
+  changes the minimum). It is only accepted over https. Without a password it needs no login (the first one to set it owns the
+  device), with a password the caller must be logged in. The password is stored through `parseJson()` with the key `admin_pass`
+  and `saveFile()`, and all login tokens are invalidated.
+- `/api/ping` returns `"claimed"` so that the UI knows when to ask for a new password.
+- The redirect of the captive portal in the wifi setup mode goes to `https://192.168.4.1` instead of http.
+- Your own `createJson()` is also used for the config file, so remove `admin_pass` from the response of an api call that
+  returns the configuration (`obj.remove(PARAM_ADMIN_PASS)`), the password can be set but should not be read back.
+
+The wifi setup (access point) mode still does not ask for a login when the device is claimed, the user must be close to the
+device and the mode is time limited.
 
 ```cpp
 class DemoWebServer : public BaseWebServer {

@@ -32,6 +32,15 @@
 #warning "MAX_SKETCH_SPACE is not defined, using default value of 0x1c0000"
 #endif
 
+#if defined(ESPFWK_SETUP_HTTPS)
+// Length limits for the admin password, the wifi/https login is not meant for
+// short passwords. 64 is the longest that fits the basic auth handling.
+#if !defined(ESPFWK_ADMIN_PASS_MIN_LENGTH)
+#define ESPFWK_ADMIN_PASS_MIN_LENGTH 8
+#endif
+#define ESPFWK_ADMIN_PASS_MAX_LENGTH 64
+#endif
+
 static bool isSafeLanguageFilePath(const String& path) {
   return path.length() > 0 && path.length() <= 96 && path.startsWith("/") &&
          path.indexOf("..") == -1 && path.indexOf('\\') == -1 &&
@@ -42,12 +51,29 @@ BaseWebServer::BaseWebServer(WebConfigInterface *config) {
   _webConfig = config;
 }
 
+#if defined(ESPFWK_SETUP_HTTPS)
+void BaseWebServer::sendNotClaimed(PsychicRequest *request) {
+  PsychicResponse response(request);
+  Log.warning(F("WEB : No admin password set, refusing %s." CR),
+              request->url().c_str());
+  response.send(403, "application/json", "{\"claimed\":false}");
+}
+#endif
+
 bool BaseWebServer::isAuthenticated(PsychicRequest *request) {
   resetWifiPortalTimer();
 
+#if defined(ESPFWK_SETUP_HTTPS)
+  if (isSslEnabled() && !isClaimed()) {
+    sendNotClaimed(request);
+    return false;
+  }
+#endif
+
   if (request->hasHeader("Authorization")) {
     String authHeader = request->header("Authorization");
-    if (authHeader == "Bearer " + _authToken) {
+    // An empty token (no login done, or invalidated) must never match
+    if (_authToken.length() && authHeader == "Bearer " + _authToken) {
       Log.info(F("WEB : Authorized with token." CR));
       return true;
     }
@@ -247,6 +273,9 @@ esp_err_t BaseWebServer::webHandlePageNotFound(PsychicRequest *request) {
   PsychicResponse response(request);
   if (_wifiSetup) {
     response.setCode(301);
+#if defined(ESPFWK_SETUP_HTTPS)
+    if (isSslEnabled()) return response.redirect("https://192.168.4.1");
+#endif
     return response.redirect("http://192.168.4.1");
   }
 
@@ -273,6 +302,12 @@ esp_err_t BaseWebServer::webHandlePageNotFound(PsychicRequest *request) {
 esp_err_t BaseWebServer::webHandleAuth(PsychicRequest *request) {
   PsychicResponse response(request);
   Log.notice(F("WEB : webServer callback for /api/auth." CR));
+#if defined(ESPFWK_SETUP_HTTPS)
+  if (isSslEnabled() && !isClaimed()) {
+    sendNotClaimed(request);
+    return ESP_OK;
+  }
+#endif
   if (isSslEnabled() && !_wifiSetup) {
     Log.notice(F("WEB : Performing basic authentication." CR));
 
@@ -528,7 +563,7 @@ esp_err_t BaseWebServer::webHandlePing(PsychicRequest *request) {
 
   if (request->hasHeader("Authorization")) {
     String authHeader = request->header("Authorization");
-    if (authHeader == "Bearer " + _authToken) {
+    if (_authToken.length() && authHeader == "Bearer " + _authToken) {
       Log.info(F("WEB : Authorized with token." CR));
       auth = true;
     }
@@ -546,12 +581,57 @@ esp_err_t BaseWebServer::webHandlePing(PsychicRequest *request) {
   JsonDocument doc;
   doc[PARAM_STATUS] = true;
   doc[PARAM_AUTHENTICATED] = auth;
+#if defined(ESPFWK_SETUP_HTTPS)
+  // Lets the UI know that it must ask for a new admin password
+  doc["claimed"] = !isSslEnabled() || isClaimed();
+#endif
 
   response.addHeader("Content-Type", "application/json");
   String jsonStr;
   serializeJson(doc, jsonStr);
   return response.send(200, "application/json", jsonStr.c_str());
 }
+
+#if defined(ESPFWK_SETUP_HTTPS)
+// Sets the admin password. Only over https. While no password is set it is
+// accepted without login (the first one to set it owns the device), when a
+// password exists the caller must be logged in.
+esp_err_t BaseWebServer::webHandleAdminPassword(PsychicRequest *request,
+                                                PsychicResponse *response,
+                                                JsonVariant &json) {
+  Log.notice(F("WEB : webServer callback for /api/admin/password." CR));
+
+  if (!isSslEnabled()) {
+    return response->send(403, "application/json", "{\"success\":false}");
+  }
+
+  if (isClaimed() && !isAuthenticated(request)) {
+    return ESP_FAIL;
+  }
+
+  String password = json["password"].as<String>();
+  if (password.length() < ESPFWK_ADMIN_PASS_MIN_LENGTH ||
+      password.length() > ESPFWK_ADMIN_PASS_MAX_LENGTH) {
+    Log.warning(F("WEB : Rejected admin password, length %d." CR),
+                password.length());
+    return response->send(400, "application/json",
+                          "{\"success\":false,\"message_code\":"
+                          "\"ADMIN_PASSWORD_LENGTH\"}");
+  }
+
+  JsonDocument doc;
+  doc[PARAM_ADMIN_PASS] = password;
+  JsonObject obj = doc.as<JsonObject>();
+  _webConfig->parseJson(obj);
+  if (!_webConfig->saveFile()) {
+    return response->send(500, "application/json", "{\"success\":false}");
+  }
+
+  _authToken = "";  // Everyone has to log in again
+  Log.notice(F("WEB : Admin password updated." CR));
+  return response->send(200, "application/json", "{\"success\":true}");
+}
+#endif
 
 void BaseWebServer::setupWebHandlers() {
   if (!_server) return;
@@ -595,6 +675,14 @@ void BaseWebServer::setupWebHandlers() {
   _server->on("/api/ping", HTTP_GET,
               (PsychicHttpRequestCallback)std::bind(
                   &BaseWebServer::webHandlePing, this, std::placeholders::_1));
+
+#if defined(ESPFWK_SETUP_HTTPS)
+  _server->on("/api/admin/password", HTTP_POST,
+              (PsychicJsonRequestCallback)std::bind(
+                  &BaseWebServer::webHandleAdminPassword, this,
+                  std::placeholders::_1, std::placeholders::_2,
+                  std::placeholders::_3));
+#endif
 
   PsychicUploadHandler *fileUploadHandler = new PsychicUploadHandler();
   fileUploadHandler->onUpload((PsychicUploadCallback)std::bind(

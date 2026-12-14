@@ -69,6 +69,16 @@ class BaseWebServer {
   void resetWifiPortalTimer() { _wifiPortalTimer = millis(); }
   bool isAuthenticated(PsychicRequest *request);
 
+#if defined(ESPFWK_SETUP_HTTPS)
+  // https only: the device has no admin password yet ("unclaimed"). Until the
+  // password is set all protected calls are refused.
+  bool isClaimed() const { return strlen(_webConfig->getAdminPass()) > 0; }
+  void sendNotClaimed(PsychicRequest *request);
+  esp_err_t webHandleAdminPassword(PsychicRequest *request,
+                                   PsychicResponse *response,
+                                   JsonVariant &json);
+#endif
+
   esp_err_t webReturnIndexHtml(PsychicRequest *request) {
     Log.notice(F("WEB : webServer callback for /index.html (Memory)." CR));
     PsychicResponse response(request);
