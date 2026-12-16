@@ -27,6 +27,18 @@ SOFTWARE.
 #include <log.hpp>
 #include <utils.hpp>
 
+#if !defined(ESP8266)
+#include <sdkconfig.h>
+#endif
+
+// The core dump functions only work when the build stores dumps in flash (the
+// ESP-IDF libraries can be rebuilt without it, then the calls are not available
+// or always fail).
+#if !defined(ESP8266) && (defined(CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH) || \
+                          defined(CONFIG_ESP32_ENABLE_COREDUMP_TO_FLASH))
+#define ESPFWK_COREDUMP_TO_FLASH 1
+#endif
+
 #if !defined(ESP8266) && ARDUINO >= 300
 #include <esp_chip_info.h>
 #include <esp_core_dump.h>
@@ -189,6 +201,8 @@ void detectChipRevision() {
 void checkCrashReason() {
 #if defined(ESP8266)
   // Not supported
+#elif !defined(ESPFWK_COREDUMP_TO_FLASH)
+  Log.notice(F("Main: Core dump to flash is not enabled in this build." CR));
 #else
   esp_err_t err = esp_core_dump_image_check();
   if (err == ESP_OK) {
