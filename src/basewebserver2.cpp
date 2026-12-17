@@ -44,7 +44,7 @@
 static bool isSafeLanguageFilePath(const String& path) {
   return path.length() > 0 && path.length() <= 96 && path.startsWith("/") &&
          path.indexOf("..") == -1 && path.indexOf('\\') == -1 &&
-         path.endsWith(".json");
+         (path.endsWith(".json") || path.endsWith(".json.gz"));
 }
 
 BaseWebServer::BaseWebServer(WebConfigInterface *config) {
