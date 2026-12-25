@@ -43,11 +43,6 @@
 #define ESPFWK_OTA_VERSION_FILE "version.json"
 #endif
 
-static bool isSafeRelativeFileName(const String& filename) {
-  return filename.length() > 0 && !filename.startsWith("/") &&
-         filename.indexOf("..") == -1 && filename.indexOf('\\') == -1;
-}
-
 OtaUpdate::OtaUpdate(OtaConfigInterface *cfg, String ver, String fileName) {
   _otaConfig = cfg;
   _curVer = ver;
@@ -120,46 +115,6 @@ bool OtaUpdate::updateFirmware() {
   return false;
 }
 
-bool OtaUpdate::downloadFile(const String& url, const String& filename) {
-  WiFiClient wifi;
-  WiFiClientSecure wifiSecure;
-  HTTPClient http;
-
-  if (url.startsWith("https://")) {
-    wifiSecure.setInsecure();
-    if (!http.begin(wifiSecure, url)) return false;
-  } else if (!http.begin(wifi, url)) {
-    return false;
-  }
-
-  int httpResponseCode = http.GET();
-
-  if (httpResponseCode == 200) {
-    File f = LittleFS.open(filename, "w");
-    if (!f) {
-      Log.error(F("OTA : Failed to open file %s for writing." CR),
-                filename.c_str());
-      http.end();
-      return false;
-    }
-    int written = http.writeToStream(&f);
-    f.close();
-    http.end();
-    if (written < 0) {
-      LittleFS.remove(filename);
-      Log.error(F("OTA : Failed downloading file %s." CR), filename.c_str());
-      return false;
-    }
-    Log.notice(F("OTA : Downloaded file %s." CR), filename.c_str());
-    return true;
-  } else {
-    Log.error(F("OTA : Failed to download file %s, response=%d" CR),
-              filename.c_str(), httpResponseCode);
-    http.end();
-    return false;
-  }
-}
-
 bool OtaUpdate::checkFirmwareVersion() {
   _newFirmware = false;
   if (!_otaConfig->isOtaActive()) {
@@ -226,23 +181,6 @@ bool OtaUpdate::checkFirmwareVersion() {
           else if (newVer[0] == curVer[0] && newVer[1] == curVer[1] &&
                    newVer[2] > curVer[2])
             _newFirmware = true;
-        }
-      }
-
-      // Download new html files to filesystem if they are present.
-      if (!ver["files"].isNull() && _newFirmware) {
-        Log.notice(F("OTA : OTA checking if files should be downloaded." CR));
-        JsonArray htmlFiles = ver["files"].as<JsonArray>();
-        for (JsonVariant v : htmlFiles) {
-          String s = v;
-          if (!isSafeRelativeFileName(s)) {
-            Log.error(F("OTA : Ignoring unsafe file path %s." CR), s.c_str());
-            continue;
-          }
-#if LOG_LEVEL == 6
-          Log.verbose(F("OTA : Dowloading file %s" CR), s.c_str());
-#endif
-          downloadFile(serverPath + s, "/" + s);
         }
       }
     }
