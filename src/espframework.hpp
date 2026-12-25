@@ -95,6 +95,16 @@ constexpr auto PARAM_MQTT_PORT = "mqtt_port";
 constexpr auto PARAM_MQTT_USER = "mqtt_user";
 constexpr auto PARAM_MQTT_PASS = "mqtt_pass";
 constexpr auto PARAM_WIFI_PORTAL_TIMEOUT = "wifi_portal_timeout";
+
+// Wifi setup mode, in seconds. The idle time is a setting (wifi_portal_timeout),
+// lower values than the minimum would make the setup impossible to use. The
+// maximum time also applies when a browser is active.
+#if !defined(ESPFWK_WIFI_PORTAL_MIN_TIMEOUT)
+#define ESPFWK_WIFI_PORTAL_MIN_TIMEOUT 60
+#endif
+#if !defined(ESPFWK_WIFI_PORTAL_MAX_TIME)
+#define ESPFWK_WIFI_PORTAL_MAX_TIME 900
+#endif
 constexpr auto PARAM_WIFI_CONNECT_TIMEOUT = "wifi_connect_timeout";
 constexpr auto PARAM_PUSH_TIMEOUT = "push_timeout";
 constexpr auto PARAM_DARK_MODE = "dark_mode";

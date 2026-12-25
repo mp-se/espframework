@@ -59,7 +59,8 @@ class BaseWebServer {
   int _uploadReturn = 200;
   uint32_t _uploadedSize = 0;
   uint32_t _rebootTimer = 0;
-  uint32_t _wifiPortalTimer = 0;
+  uint32_t _wifiPortalTimer = 0;  // Last activity
+  uint32_t _wifiSetupTimer = 0;   // Start of the setup mode
 
   bool _wifiSetup = false;
   volatile bool _wifiScanTask = false;
@@ -68,6 +69,7 @@ class BaseWebServer {
   SerialWebSocket *_serialWs = nullptr;
 
   void resetWifiPortalTimer() { _wifiPortalTimer = millis(); }
+  bool isWifiPortalExpired() const;
   bool isAuthenticated(PsychicRequest *request);
   // Checks a token from /api/auth. Without https the device id is accepted too.
   bool isValidToken(const String &token);
@@ -160,7 +162,12 @@ class BaseWebServer {
   virtual bool setupWebServer(bool skipSSL = false,
                               SerialWebSocket *serialWs = nullptr,
                               Print *secondary = nullptr);
-  virtual void setWifiSetup(bool wifiSetup) { _wifiSetup = wifiSetup; }
+  // In the wifi setup mode the device restarts when no logged in user has been
+  // active for a while (wifi_portal_timeout), or after the maximum time.
+  virtual void setWifiSetup(bool wifiSetup) {
+    _wifiSetup = wifiSetup;
+    _wifiSetupTimer = _wifiPortalTimer = millis();
+  }
   virtual void loop();
 
   bool isSslEnabled() {

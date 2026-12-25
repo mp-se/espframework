@@ -61,8 +61,6 @@ void BaseWebServer::sendNotClaimed(PsychicRequest *request) {
 #endif
 
 bool BaseWebServer::isAuthenticated(PsychicRequest *request) {
-  resetWifiPortalTimer();
-
 #if defined(ESPFWK_SETUP_HTTPS)
   if (isSslEnabled() && !isClaimed()) {
     sendNotClaimed(request);
@@ -73,8 +71,11 @@ bool BaseWebServer::isAuthenticated(PsychicRequest *request) {
   if (request->hasHeader("Authorization")) {
     String authHeader = request->header("Authorization");
     if (authHeader.startsWith("Bearer ") &&
-        isValidToken(authHeader.substring(7)))
+        isValidToken(authHeader.substring(7))) {
+      // Only a logged in user can keep the setup mode running
+      resetWifiPortalTimer();
       return true;
+    }
   }
 
   Log.info(F("WEB : NOT Authorized." CR));
@@ -98,17 +99,28 @@ bool BaseWebServer::isValidToken(const String &token) {
   return false;
 }
 
+bool BaseWebServer::isWifiPortalExpired() const {
+  int timeout = _webConfig->getWifiPortalTimeout();
+  if (timeout < ESPFWK_WIFI_PORTAL_MIN_TIMEOUT)
+    timeout = ESPFWK_WIFI_PORTAL_MIN_TIMEOUT;
+
+  if (LoopTimer::hasElapsed(_wifiPortalTimer,
+                            static_cast<uint32_t>(timeout) * 1000U))
+    return true;
+
+  // Never in the middle of a firmware update, the idle time above still applies
+  return !Update.isRunning() &&
+         LoopTimer::hasElapsed(_wifiSetupTimer,
+                               ESPFWK_WIFI_PORTAL_MAX_TIME * 1000U);
+}
+
 void BaseWebServer::loop() {
   if (!_server) return;
 
-  if (_wifiSetup) {
-    if (LoopTimer::hasElapsed(
-            _wifiPortalTimer,
-            static_cast<uint32_t>(_webConfig->getWifiPortalTimeout()) * 1000U)) {
-      Log.notice(F("WEB : Wifi portal timeout, reboot device." CR));
-      delay(500);
-      ESP_RESET();
-    }
+  if (_wifiSetup && isWifiPortalExpired()) {
+    Log.notice(F("WEB : Wifi portal timeout, reboot device." CR));
+    delay(500);
+    ESP_RESET();
   }
 
   if (_rebootTask) {
@@ -287,7 +299,8 @@ esp_err_t BaseWebServer::webHandleUploadFile(PsychicRequest *request,
 esp_err_t BaseWebServer::webHandlePageNotFound(PsychicRequest *request) {
   PsychicResponse response(request);
   if (_wifiSetup) {
-    response.setCode(301);
+    // Temporary, a browser remembers a 301 also when https has been turned off
+    response.setCode(302);
 #if defined(ESPFWK_SETUP_HTTPS)
     if (isSslEnabled()) return response.redirect("https://192.168.4.1");
 #endif
@@ -323,7 +336,7 @@ esp_err_t BaseWebServer::webHandleAuth(PsychicRequest *request) {
     return ESP_OK;
   }
 #endif
-  if (isSslEnabled() && !_wifiSetup) {
+  if (isSslEnabled()) {
     Log.notice(F("WEB : Performing basic authentication." CR));
 
     if (!request->authenticate(_webConfig->getAdminUser(),
@@ -587,8 +600,16 @@ esp_err_t BaseWebServer::webHandlePing(PsychicRequest *request) {
   doc[PARAM_AUTHENTICATED] = auth;
 #if defined(ESPFWK_SETUP_HTTPS)
   // Lets the UI know that it must ask for a new admin password
-  doc["claimed"] = !isSslEnabled() || isClaimed();
+  bool claimed = !isSslEnabled() || isClaimed();
+  doc["claimed"] = claimed;
+  // An open page keeps the setup mode running, also while the user chooses the
+  // first password
+  if (auth || !claimed) resetWifiPortalTimer();
+#else
+  if (auth) resetWifiPortalTimer();
 #endif
+  // Lets the UI offer a factory reset when the password is lost
+  doc["wifi_setup"] = _wifiSetup;
 
   response.addHeader("Content-Type", "application/json");
   String jsonStr;
@@ -791,7 +812,9 @@ bool BaseWebServer::setupWebServer(bool skipSSL, SerialWebSocket *serialWs,
           Log.notice(F("WEB : Redirecting HTTP to HTTPS for %s." CR),
                      request->url().c_str());
           String url = "https://" + request->host() + request->url();
-          response->setCode(301);
+          // Temporary, a browser remembers a 301 also when https has been
+          // turned off
+          response->setCode(302);
           return response->redirect(url.c_str());
         });
     _redirectServer->start();
