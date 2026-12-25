@@ -43,6 +43,9 @@ constexpr auto CERT_NOT_AFTER = "20560101000000";
 
 constexpr size_t PEM_BUFFER_SIZE = 1536;
 
+// Free memory (largest block) needed to check a certificate
+constexpr uint32_t CHECK_MIN_HEAP = 40000;
+
 // All mbedtls objects are kept on the heap to keep the stack usage low.
 struct CertContext {
   mbedtls_entropy_context entropy;
@@ -50,8 +53,10 @@ struct CertContext {
   mbedtls_pk_context key;
   mbedtls_x509write_cert crt;
   mbedtls_mpi serial;
+  mbedtls_x509_crt parsedCrt;
 
   CertContext() {
+    mbedtls_x509_crt_init(&parsedCrt);
     mbedtls_entropy_init(&entropy);
     mbedtls_ctr_drbg_init(&drbg);
     mbedtls_pk_init(&key);
@@ -60,6 +65,7 @@ struct CertContext {
   }
 
   ~CertContext() {
+    mbedtls_x509_crt_free(&parsedCrt);
     mbedtls_mpi_free(&serial);
     mbedtls_x509write_crt_free(&crt);
     mbedtls_pk_free(&key);
@@ -67,6 +73,84 @@ struct CertContext {
     mbedtls_entropy_free(&entropy);
   }
 };
+
+enum class CertState { valid, damaged, unknown };
+
+// Reads a file into a zero terminated buffer, the caller must free it. Returns
+// nullptr if there is not enough memory or the file cannot be read.
+char* readFile(const char* path, size_t& len) {
+  File f = LittleFS.open(path, "r");
+  if (!f) return nullptr;
+  len = f.size();
+  char* data = static_cast<char*>(calloc(len + 1, 1));
+  if (data && f.read(reinterpret_cast<uint8_t*>(data), len) != len) {
+    free(data);
+    data = nullptr;
+  }
+  f.close();
+  return data;
+}
+
+// The web server does not look at the certificate until a browser connects, so
+// a damaged file would give a server that starts but refuses every connection.
+// Checks that both files can be parsed and that they belong together. The
+// result is unknown if the check itself failed, for example out of memory.
+CertState checkCertificate() {
+  size_t certLen = 0, keyLen = 0;
+  char* certPem = readFile(CERT_FILE, certLen);
+  char* keyPem = readFile(KEY_FILE, keyLen);
+  CertContext* ctx = new CertContext();
+  CertState state = CertState::unknown;
+  const char* pers = "espframework-check";
+  int rc = 0;
+
+  do {
+    // Out of memory is often reported by mbedtls as a damaged file, so the
+    // check is only done when there is enough. A good file must never be lost.
+    if (!certPem || !keyPem || !ctx || ESP.getMaxAllocHeap() < CHECK_MIN_HEAP)
+      break;
+
+    rc = mbedtls_ctr_drbg_seed(&ctx->drbg, mbedtls_entropy_func, &ctx->entropy,
+                               reinterpret_cast<const unsigned char*>(pers),
+                               strlen(pers));
+    if (rc) break;
+
+    // The length must include the terminating zero for the PEM format. A
+    // positive result means that a part of a certificate chain was skipped,
+    // the web server accepts that.
+    rc = mbedtls_x509_crt_parse(&ctx->parsedCrt,
+                                reinterpret_cast<unsigned char*>(certPem),
+                                certLen + 1);
+    if (rc >= 0) {
+#if MBEDTLS_VERSION_NUMBER >= 0x03000000
+      rc = mbedtls_pk_parse_key(
+          &ctx->key, reinterpret_cast<unsigned char*>(keyPem), keyLen + 1,
+          nullptr, 0, mbedtls_ctr_drbg_random, &ctx->drbg);
+      if (!rc)
+        rc = mbedtls_pk_check_pair(&ctx->parsedCrt.pk, &ctx->key,
+                                   mbedtls_ctr_drbg_random, &ctx->drbg);
+#else
+      rc = mbedtls_pk_parse_key(&ctx->key,
+                                reinterpret_cast<unsigned char*>(keyPem),
+                                keyLen + 1, nullptr, 0);
+      if (!rc) rc = mbedtls_pk_check_pair(&ctx->parsedCrt.pk, &ctx->key);
+#endif
+    }
+
+    state = rc ? CertState::damaged : CertState::valid;
+  } while (false);
+
+  if (rc) Log.warning(F("CERT: Check failed, mbedtls error -0x%04x." CR), -rc);
+
+  // Wipe the private key from memory before releasing it
+  if (keyPem) {
+    memset(keyPem, 0, keyLen);
+    free(keyPem);
+  }
+  free(certPem);
+  delete ctx;
+  return state;
+}
 
 bool writeFile(const char* path, const char* data) {
   File f = LittleFS.open(path, "w");
@@ -198,12 +282,23 @@ bool createCertificate(const char* mdnsName, const char* organization,
 
 bool ensureServerCertificate(const char* mdnsName, const char* organization) {
   if (LittleFS.exists(CERT_FILE) && LittleFS.exists(KEY_FILE)) {
-    Log.notice(F("CERT: Server certificate exists." CR));
-    return true;
+    switch (checkCertificate()) {
+      case CertState::valid:
+        Log.notice(F("CERT: Server certificate is valid." CR));
+        return true;
+      case CertState::unknown:
+        Log.warning(F("CERT: Could not check the certificate, keeping it." CR));
+        return true;
+      case CertState::damaged:
+        // The files are overwritten below. They are not removed first, without
+        // them the web server would start without https if this fails.
+        Log.error(F("CERT: Server certificate is damaged or does not match the "
+                    "key, replacing it." CR));
+        break;
+    }
   }
 
-  Log.notice(F("CERT: No server certificate, creating one for %s." CR),
-             mdnsName);
+  Log.notice(F("CERT: Creating a server certificate for %s." CR), mdnsName);
   uint32_t start = millis();
 
   char* certPem = static_cast<char*>(calloc(PEM_BUFFER_SIZE, 1));

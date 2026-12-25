@@ -65,9 +65,12 @@ class BaseWebServer {
   volatile bool _wifiScanTask = false;
   volatile bool _rebootTask = false;
   String _authToken;
+  SerialWebSocket *_serialWs = nullptr;
 
   void resetWifiPortalTimer() { _wifiPortalTimer = millis(); }
   bool isAuthenticated(PsychicRequest *request);
+  // Checks a token from /api/auth. Without https the device id is accepted too.
+  bool isValidToken(const String &token);
 
 #if defined(ESPFWK_SETUP_HTTPS)
   // https only: the device has no admin password yet ("unclaimed"). Until the

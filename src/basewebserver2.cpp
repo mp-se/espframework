@@ -72,24 +72,29 @@ bool BaseWebServer::isAuthenticated(PsychicRequest *request) {
 
   if (request->hasHeader("Authorization")) {
     String authHeader = request->header("Authorization");
-    // An empty token (no login done, or invalidated) must never match
-    if (_authToken.length() && authHeader == "Bearer " + _authToken) {
-      Log.info(F("WEB : Authorized with token." CR));
+    if (authHeader.startsWith("Bearer ") &&
+        isValidToken(authHeader.substring(7)))
       return true;
-    }
-
-    if (!isSslEnabled()) {
-      String altToken("Bearer ");
-      altToken += _webConfig->getID();
-      if (authHeader == altToken) {
-        Log.info(F("WEB : Authorized with device id." CR));
-        return true;
-      }
-    }
   }
 
   Log.info(F("WEB : NOT Authorized." CR));
   request->response()->send(401);
+  return false;
+}
+
+bool BaseWebServer::isValidToken(const String &token) {
+  // An empty token (no login done, or invalidated) must never match
+  if (!token.length()) return false;
+
+  if (token == _authToken) {
+    Log.info(F("WEB : Authorized with token." CR));
+    return true;
+  }
+
+  if (!isSslEnabled() && token == _webConfig->getID()) {
+    Log.info(F("WEB : Authorized with device id." CR));
+    return true;
+  }
   return false;
 }
 
@@ -573,19 +578,8 @@ esp_err_t BaseWebServer::webHandlePing(PsychicRequest *request) {
 
   if (request->hasHeader("Authorization")) {
     String authHeader = request->header("Authorization");
-    if (_authToken.length() && authHeader == "Bearer " + _authToken) {
-      Log.info(F("WEB : Authorized with token." CR));
-      auth = true;
-    }
-
-    if (!isSslEnabled()) {
-      String altToken("Bearer ");
-      altToken += _webConfig->getID();
-      if (authHeader == altToken) {
-        Log.info(F("WEB : Authorized with device id." CR));
-        auth = true;
-      }
-    }
+    auth = authHeader.startsWith("Bearer ") &&
+           isValidToken(authHeader.substring(7));
   }
 
   JsonDocument doc;
@@ -638,6 +632,7 @@ esp_err_t BaseWebServer::webHandleAdminPassword(PsychicRequest *request,
   }
 
   _authToken = "";  // Everyone has to log in again
+  if (_serialWs) _serialWs->logout();
   Log.notice(F("WEB : Admin password updated." CR));
   return response->send(200, "application/json", "{\"success\":true}");
 }
@@ -733,6 +728,8 @@ void BaseWebServer::setupWebHandlers() {
 bool BaseWebServer::setupWebServer(bool skipSSL, SerialWebSocket *serialWs,
                                    Print *secondary) {
   Log.notice(F("WEB : Configuring web server." CR));
+  _serialWs = serialWs;
+  auto validator = [this](const String &token) { return isValidToken(token); };
 
   // Check for SSL certificates first
 #if defined(ESPFWK_PSYCHIC_SSL)
@@ -780,7 +777,7 @@ bool BaseWebServer::setupWebServer(bool skipSSL, SerialWebSocket *serialWs,
 
     // Register WebSocket handler BEFORE starting server (required in v2.1.1)
     if (serialWs) {
-      serialWs->begin(_server.get(), secondary);
+      serialWs->begin(_server.get(), secondary, validator);
     }
 
     setupWebHandlers();
@@ -804,7 +801,7 @@ bool BaseWebServer::setupWebServer(bool skipSSL, SerialWebSocket *serialWs,
 
     // Register WebSocket handler BEFORE starting server (required in v2.1.1)
     if (serialWs) {
-      serialWs->begin(_server.get(), secondary);
+      serialWs->begin(_server.get(), secondary, validator);
     }
 
     setupWebHandlers();

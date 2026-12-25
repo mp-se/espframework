@@ -25,8 +25,10 @@
 
 /**
  * Makes sure there is a certificate and a private key for the web server.
- * Does nothing if both files exist, otherwise a new EC P-256 key and a self
- * signed certificate is created (takes a few seconds on an ESP32C3).
+ * Keeps the files if both can be read and belong together, otherwise a new EC
+ * P-256 key and a self signed certificate is created (takes a few seconds on an
+ * ESP32C3). This also replaces files uploaded by the user if they are damaged
+ * or do not match. The validity dates are not checked, there may be no clock.
  *
  * This is never called by the framework, the application decides if the
  * certificate should be created on the device or uploaded by the user.
@@ -37,7 +39,8 @@
  * @param mdnsName mdns name of the device (without .local), used in the
  * certificate.
  * @param organization name used as organization in the certificate.
- * @return true if the files exist when the function returns.
+ * @return true if there is a certificate to use. Also true if the check could
+ * not be done (out of memory), the existing files are kept then.
  */
 bool ensureServerCertificate(const char* mdnsName,
                              const char* organization = "espframework");

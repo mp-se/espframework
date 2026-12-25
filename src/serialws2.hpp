@@ -28,20 +28,50 @@
 #include <freertos/semphr.h>
 
 #include <espframework.hpp>
+#include <functional>
+#include <vector>
 
+/**
+ * Sends the log to the web page (/serialws). The log is only for logged in
+ * users, a browser cannot set the Authorization header on a websocket so the
+ * first message from the client must be the token from /api/auth. A client
+ * gets no data before that and is disconnected if the token is wrong.
+ */
 class SerialWebSocket : public Print {
+ public:
+  using TokenValidator = std::function<bool(const String &token)>;
+
  protected:
   PsychicHttpServer *_server = 0;
   PsychicWebSocketHandler *_webSocket = 0;
   Print *_secondayLog = 0;
   uint8_t _buf[40] = {0};
   uint32_t _bufSize = 0;
-  SemaphoreHandle_t _mutex = nullptr;  // Guards _buf/_bufSize against
-                                        // concurrent writes from other tasks
+  TokenValidator _validator;
+  std::vector<int> _loggedIn;  // Sockets that have sent a valid token
+  SemaphoreHandle_t _mutex = nullptr;  // Guards _buf/_bufSize/_loggedIn against
+                                       // concurrent access from other tasks.
+                                       // Never log while holding it, the log
+                                       // ends up in write().
+
+  void lock() {
+    if (_mutex) xSemaphoreTake(_mutex, portMAX_DELAY);
+  }
+  void unlock() {
+    if (_mutex) xSemaphoreGive(_mutex);
+  }
+  bool isLoggedIn(int socket);
+  esp_err_t handleFrame(PsychicWebSocketRequest *request,
+                        httpd_ws_frame_t *frame);
 
  public:
   SerialWebSocket() {}
-  void begin(PsychicHttpServer *_server, Print *secondary = 0);
+  // Without a validator no client can log in, the log then only goes to the
+  // secondary output.
+  void begin(PsychicHttpServer *_server, Print *secondary = 0,
+             TokenValidator validator = nullptr);
+  // Disconnects all clients, they have to send a new token
+  void logout();
   size_t write(uint8_t c);
   using Print::write;
   void flush();
