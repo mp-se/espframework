@@ -118,12 +118,14 @@ void BasePush::addHttpHeader(String header) {
     String name = header.substring(0, i);
     String value = header.substring(i + 1);
     value.trim();
-    Log.notice(F("PUSH: Adding header '%s': '%s'" CR), name.c_str(),
-               value.c_str());
+    // The value can be a token or password, so only show it in verbose builds
+    Log.notice(F("PUSH: Adding header '%s'" CR), name.c_str());
+#if LOG_LEVEL == 6
+    Log.verbose(F("PUSH: Header value '%s'" CR), value.c_str());
+#endif
     _http->addHeader(name, value);
   } else {
-    Log.error(F("PUSH: Unable to set header, invalid value %s" CR),
-              header.c_str());
+    Log.error(F("PUSH: Unable to set header, format is 'name: value'" CR));
   }
 }
 

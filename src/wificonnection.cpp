@@ -149,8 +149,7 @@ void WifiConnection::startAP(wifi_mode_t _mode) {
     return;
   }
 
-  Log.notice(F("WIFI: Creating AP with %s,%s." CR), _apSSID.c_str(),
-             _apPWD.c_str());
+  Log.notice(F("WIFI: Creating AP with %s." CR), _apSSID.c_str());
   if (!WiFi.softAP(_apSSID.c_str(), _apPWD.c_str())) {
     Log.notice(F("WIFI: Failed to create access point." CR));
     return;
