@@ -95,6 +95,9 @@ class BaseWebServer {
                                    JsonVariant &json);
 #endif
 
+#if defined(UPDATE_SIGN)
+  bool _signatureCheck = true;
+#endif
 #if defined(ESPFWK_UNSIGNED_UPLOAD)
   bool _physicalSetup = false;
   bool isUnsignedUploadAllowed() {
@@ -190,6 +193,12 @@ class BaseWebServer {
     _wifiSetup = wifiSetup;
     _wifiSetupTimer = _wifiPortalTimer = millis();
   }
+#if defined(UPDATE_SIGN)
+  // With false an uploaded firmware does not need a signature, for a device
+  // where the user has not turned on the security. The check is on by default.
+  // Updates that the device downloads (OtaUpdate) are always checked.
+  void setSignatureCheck(bool check) { _signatureCheck = check; }
+#endif
 #if defined(ESPFWK_UNSIGNED_UPLOAD)
   // Set to true only when the setup mode was started by someone at the device
   // (reset button) and not by a restart over the network. A logged in user can

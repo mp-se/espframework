@@ -187,13 +187,18 @@ esp_err_t BaseWebServer::webHandleUploadFirmware(PsychicRequest *request,
       return rejectUpload(400, "not_firmware");
     }
 
+#if defined(UPDATE_SIGN)
+    bool skipSignature = !_signatureCheck;
 #if defined(ESPFWK_UNSIGNED_UPLOAD)
-    bool skipSignature = request->hasParam("unsigned") &&
-                         request->getParam("unsigned")->value() == "1";
-    if (skipSignature && !isUnsignedUploadAllowed()) {
-      Log.error(F("WEB : Upload without signature is not allowed." CR));
-      return rejectUpload(403, "not_allowed");
+    if (!skipSignature && request->hasParam("unsigned") &&
+        request->getParam("unsigned")->value() == "1") {
+      if (!isUnsignedUploadAllowed()) {
+        Log.error(F("WEB : Upload without signature is not allowed." CR));
+        return rejectUpload(403, "not_allowed");
+      }
+      skipSignature = true;
     }
+#endif
 #endif
 
     // The content length includes the multipart headers. A signed update needs
@@ -213,7 +218,7 @@ esp_err_t BaseWebServer::webHandleUploadFirmware(PsychicRequest *request,
                  ? rejectUpload(413, "too_large")
                  : rejectUpload(500, "flash");
     } else {
-#if defined(ESPFWK_UNSIGNED_UPLOAD)
+#if defined(UPDATE_SIGN)
       allowUnsignedUpdate(skipSignature);
 #endif
       Log.notice(F("WEB : Start firmware upload, max sketch size %d kb, size "
@@ -239,7 +244,7 @@ esp_err_t BaseWebServer::webHandleUploadFirmware(PsychicRequest *request,
     Log.notice(F("WEB : Finished firmware upload." CR));
 
     bool success = Update.end(true);
-#if defined(ESPFWK_UNSIGNED_UPLOAD)
+#if defined(UPDATE_SIGN)
     allowUnsignedUpdate(false);
 #endif
     if (success) {
