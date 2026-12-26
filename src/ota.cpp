@@ -30,6 +30,7 @@
 #define ESPhttpUpdate httpUpdate
 #endif
 
+#include <cabundle.hpp>
 #include <climits>
 #include <cstdio>
 #include <cstdlib>
@@ -81,7 +82,7 @@ bool OtaUpdate::updateFirmware() {
   }
 
   WiFiClient wifi;
-  WiFiClientSecure wifiSecure;
+  SecureClient wifiSecure;
   HTTPUpdateResult ret;
   String serverPath = _otaConfig->getOtaURL();
   if (!serverPath.endsWith("/")) serverPath += "/";
@@ -90,8 +91,8 @@ bool OtaUpdate::updateFirmware() {
   Log.notice(F("OTA : Performing ota with %s." CR), serverPath.c_str());
 
   if (serverPath.startsWith("https://")) {
-    wifiSecure.setInsecure();
-    Log.notice(F("OTA: OTA, SSL enabled without validation." CR));
+    wifiSecure.setupValidation();
+    Log.notice(F("OTA: OTA, SSL enabled." CR));
     ret = ESPhttpUpdate.update(wifiSecure, serverPath);
   } else {
     ret = ESPhttpUpdate.update(wifi, serverPath);
@@ -127,7 +128,7 @@ bool OtaUpdate::checkFirmwareVersion() {
               _curVer.c_str());
 #endif
   WiFiClient wifi;
-  WiFiClientSecure wifiSecure;
+  SecureClient wifiSecure;
   HTTPClient http;
   String serverPath = _otaConfig->getOtaURL();
   if (!serverPath.endsWith("/")) serverPath += "/";
@@ -135,8 +136,8 @@ bool OtaUpdate::checkFirmwareVersion() {
 
   // Your Domain name with URL path or IP address with path
   if (_otaConfig->isOtaSSL()) {
-    wifiSecure.setInsecure();
-    Log.notice(F("OTA : OTA, SSL enabled without validation." CR));
+    wifiSecure.setupValidation();
+    Log.notice(F("OTA : OTA, SSL enabled." CR));
     if (!http.begin(wifiSecure, versionPath)) return false;
   } else {
     if (!http.begin(wifi, versionPath)) return false;

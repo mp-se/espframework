@@ -30,16 +30,18 @@
 #include <stdint.h>
 
 /**
- * Installs the public key that signed images are checked against. The image
+ * Installs the public keys that signed images are checked against. The image
  * must have the signature appended (512 bytes, see tools/bin_signing.py in
- * Arduino-ESP32). The key is an EC P-256 public key in PEM format, SHA-256.
+ * Arduino-ESP32). The keys are EC P-256 public keys in PEM format, SHA-256.
+ *
+ * The data can contain several keys after each other, for example a release
+ * key and a backup key. An image signed with any of them is accepted.
  *
  * Call once at startup before any update is started. The key data must be
  * zero terminated and the length must include the terminator (what
  * board_build.embed_txtfiles produces).
  *
- * @return false if the key could not be installed, updates must then not be
- * accepted.
+ * @return false if there is no public key, then no update is accepted.
  */
 bool installUpdateSignature(const uint8_t* publicKeyPem, size_t length);
 

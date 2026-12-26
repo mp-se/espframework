@@ -31,12 +31,13 @@
 #include <WiFiClient.h>
 #include <WiFiClientSecure.h>
 #endif
+#include <cabundle.hpp>
 #include <interface.hpp>
 
 class BasePush {
  protected:
   std::unique_ptr<WiFiClient> _wifi;
-  std::unique_ptr<WiFiClientSecure> _wifiSecure;
+  std::unique_ptr<SecureClient> _wifiSecure;
   std::unique_ptr<HTTPClient> _http;
   int _lastResponseCode = 0;
   bool _lastSuccess = false;
@@ -47,7 +48,8 @@ class BasePush {
   bool isSecure(String target) { return target.startsWith("https://"); }
 
   void allocateSecure() {
-    if (_wifiSecure == nullptr) _wifiSecure.reset(new WiFiClientSecure());
+    if (_wifiSecure == nullptr) _wifiSecure.reset(new SecureClient());
+    _wifiSecure->setupValidation();
   }
 
   String sendTcp(String& payload, const char* target);

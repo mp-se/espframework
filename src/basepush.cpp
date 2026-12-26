@@ -74,9 +74,8 @@ void BasePush::sendInfluxDb2(String& payload, const char* target,
   String authHeader = "Token " + String(token);
 
   if (isSecure(target)) {
-    Log.notice(F("PUSH: InfluxDB, SSL enabled without validation." CR));
+    Log.notice(F("PUSH: InfluxDB, SSL enabled." CR));
     allocateSecure();
-    _wifiSecure->setInsecure();
     probeMFLN(serverPath);
     _http->setTimeout(_config->getPushTimeout() * 1000);
     _http->begin(*_wifiSecure, serverPath);
@@ -194,9 +193,8 @@ String BasePush::sendHttpPost(String& payload, const char* target,
 #endif
 
   if (isSecure(target)) {
-    Log.notice(F("PUSH: HTTP, SSL enabled without validation." CR));
+    Log.notice(F("PUSH: HTTP, SSL enabled." CR));
     allocateSecure();
-    _wifiSecure->setInsecure();
     probeMFLN(target);
     _http->setTimeout(_config->getPushTimeout() * 1000);
     _http->begin(*_wifiSecure, target);
@@ -248,9 +246,8 @@ String BasePush::sendHttpGet(String& payload, const char* target,
 #endif
 
   if (isSecure(target)) {
-    Log.notice(F("PUSH: HTTP, SSL enabled without validation." CR));
+    Log.notice(F("PUSH: HTTP, SSL enabled." CR));
     allocateSecure();
-    _wifiSecure->setInsecure();
     probeMFLN(target);
     _http->setTimeout(_config->getPushTimeout() * 1000);
     _http->begin(*_wifiSecure, url);
@@ -296,9 +293,8 @@ void BasePush::sendMqtt(String& payload, const char* target, int port,
   mqtt.reset(new MQTTClient(512));
 
   if (port > 8000) {
-    Log.notice(F("PUSH: MQTT, SSL enabled without validation." CR));
+    Log.notice(F("PUSH: MQTT, SSL enabled." CR));
     allocateSecure();
-    _wifiSecure->setInsecure();
 
 #if defined(ESP8266)
     if (_wifiSecure->probeMaxFragmentLength(target, port, 512)) {

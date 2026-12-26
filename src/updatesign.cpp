@@ -21,22 +21,59 @@
 
 #include <Update.h>
 #include <Updater_Signing.h>
+
+#include <cstring>
 #include <log.hpp>
+#include <memory>
+#include <vector>
+
+namespace {
+
+// Accepts a signature from any of the keys, without keys nothing is accepted
+class MultiKeyVerifier : public UpdaterVerifyClass {
+ private:
+  std::vector<std::unique_ptr<UpdaterECDSAVerifier>> _keys;
+
+ public:
+  void add(const uint8_t* pem, size_t length) {
+    _keys.emplace_back(new UpdaterECDSAVerifier(pem, length, HASH_SHA256));
+  }
+  size_t count() const { return _keys.size(); }
+
+  bool verify(SHA2Builder* hash, const void* signature,
+              size_t signatureLen) override {
+    for (auto& key : _keys) {
+      if (key->verify(hash, signature, signatureLen)) return true;
+    }
+    return false;
+  }
+  int getHashType() const override { return HASH_SHA256; }
+};
 
 // The Update class keeps a pointer to the verifier, so it must live as long as
 // the program does.
-static UpdaterECDSAVerifier* verifier = nullptr;
+MultiKeyVerifier* verifier = nullptr;
+
+}  // namespace
 
 bool installUpdateSignature(const uint8_t* publicKeyPem, size_t length) {
   if (verifier) return true;
 
-  if (publicKeyPem == nullptr || length == 0) {
-    Log.error(F("UPD : No public key, updates are not accepted." CR));
-    return false;
+  verifier = new MultiKeyVerifier();
+
+  // The parser reads the first key it finds and requires the terminator that is
+  // last in the data
+  if (publicKeyPem != nullptr && length > 0 && publicKeyPem[length - 1] == 0) {
+    const char* start = reinterpret_cast<const char*>(publicKeyPem);
+    const char* end = start + length;
+    const char* key = start;
+    while ((key = strstr(key, "-----BEGIN PUBLIC KEY-----")) != nullptr) {
+      verifier->add(reinterpret_cast<const uint8_t*>(key), end - key);
+      key++;
+    }
   }
 
-  verifier = new UpdaterECDSAVerifier(publicKeyPem, length, HASH_SHA256);
-
+  // Also without keys, otherwise unsigned images would be accepted
   if (!Update.installSignature(verifier)) {
     Log.error(F("UPD : Failed to install the update signature check." CR));
     delete verifier;
@@ -44,7 +81,13 @@ bool installUpdateSignature(const uint8_t* publicKeyPem, size_t length) {
     return false;
   }
 
-  Log.notice(F("UPD : Firmware updates must be signed." CR));
+  if (verifier->count() == 0) {
+    Log.error(F("UPD : No public key, updates are not accepted." CR));
+    return false;
+  }
+
+  Log.notice(F("UPD : Firmware updates must be signed, %d key(s)." CR),
+             static_cast<int>(verifier->count()));
   return true;
 }
 
