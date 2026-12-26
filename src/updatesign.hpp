@@ -45,6 +45,13 @@
  */
 bool installUpdateSignature(const uint8_t* publicKeyPem, size_t length);
 
+/**
+ * Accept the update that is running without checking the signature. Must be
+ * turned off again when the update has ended. Not saved, a restart always turns
+ * the check on.
+ */
+void allowUnsignedUpdate(bool allow);
+
 #endif  // UPDATE_SIGN
 
 #endif  // SRC_UPDATESIGN_HPP_

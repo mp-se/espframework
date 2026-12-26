@@ -27,6 +27,7 @@
 #include <espframework.hpp>
 #include <firmware_check.hpp>
 #include <looptimer.hpp>
+#include <updatesign.hpp>
 #if !defined(MAX_SKETCH_SPACE)
 #define MAX_SKETCH_SPACE 0x1c0000
 #warning "MAX_SKETCH_SPACE is not defined, using default value of 0x1c0000"
@@ -177,6 +178,16 @@ esp_err_t BaseWebServer::webHandleUploadFirmware(PsychicRequest *request,
       return ESP_FAIL;
     }
 
+#if defined(ESPFWK_UNSIGNED_UPLOAD)
+    bool skipSignature = request->hasParam("unsigned") &&
+                         request->getParam("unsigned")->value() == "1";
+    if (skipSignature && !isUnsignedUploadAllowed()) {
+      _uploadReturn = 403;
+      Log.error(F("WEB : Upload without signature is not allowed." CR));
+      return ESP_FAIL;
+    }
+#endif
+
     // The content length includes the multipart headers. A signed update needs
     // the exact file size (the signature is the last part of the file), so the
     // client sends it as api/firmware?size=<bytes>. A wrong value can only make
@@ -193,6 +204,9 @@ esp_err_t BaseWebServer::webHandleUploadFirmware(PsychicRequest *request,
                 updateSize);
       return ESP_FAIL;  // Abort upload immediately on init failure
     } else {
+#if defined(ESPFWK_UNSIGNED_UPLOAD)
+      allowUnsignedUpdate(skipSignature);
+#endif
       _uploadReturn = 200;
       Log.notice(F("WEB : Start firmware upload, max sketch size %d kb, size "
                    "%d kb." CR),
@@ -220,7 +234,11 @@ esp_err_t BaseWebServer::webHandleUploadFirmware(PsychicRequest *request,
     EspSerial.print("\n");
     Log.notice(F("WEB : Finished firmware upload." CR));
 
-    if (Update.end(true)) {
+    bool success = Update.end(true);
+#if defined(ESPFWK_UNSIGNED_UPLOAD)
+    allowUnsignedUpdate(false);
+#endif
+    if (success) {
       Log.notice(F("WEB : Firmware verified and scheduled for reboot." CR));
       request->response()->send(200);
 
@@ -610,6 +628,9 @@ esp_err_t BaseWebServer::webHandlePing(PsychicRequest *request) {
 #endif
   // Lets the UI offer a factory reset when the password is lost
   doc["wifi_setup"] = _wifiSetup;
+#if defined(ESPFWK_UNSIGNED_UPLOAD)
+  doc["unsigned_upload"] = isUnsignedUploadAllowed();
+#endif
 
   response.addHeader("Content-Type", "application/json");
   String jsonStr;

@@ -36,6 +36,14 @@
 #include <memory>
 #include <serialws2.hpp>
 
+// Lets the owner install a firmware without a signature, see
+// BaseWebServer::setPhysicalSetup(). Needs https, otherwise the login is no
+// protection.
+#if defined(ESPFWK_ALLOW_UNSIGNED_UPLOAD) && defined(UPDATE_SIGN) && \
+    defined(ESPFWK_SETUP_HTTPS)
+#define ESPFWK_UNSIGNED_UPLOAD
+#endif
+
 extern const uint8_t indexHtmlStart[] asm("_binary_html_index_html_start");
 extern const uint8_t indexHtmlEnd[] asm("_binary_html_index_html_end");
 extern const uint8_t appJsStart[] asm("_binary_html_app_js_gz_start");
@@ -82,6 +90,13 @@ class BaseWebServer {
   esp_err_t webHandleAdminPassword(PsychicRequest *request,
                                    PsychicResponse *response,
                                    JsonVariant &json);
+#endif
+
+#if defined(ESPFWK_UNSIGNED_UPLOAD)
+  bool _physicalSetup = false;
+  bool isUnsignedUploadAllowed() {
+    return _wifiSetup && _physicalSetup && isSslEnabled() && isClaimed();
+  }
 #endif
 
   esp_err_t webReturnIndexHtml(PsychicRequest *request) {
@@ -168,6 +183,13 @@ class BaseWebServer {
     _wifiSetup = wifiSetup;
     _wifiSetupTimer = _wifiPortalTimer = millis();
   }
+#if defined(ESPFWK_UNSIGNED_UPLOAD)
+  // Set to true only when the setup mode was started by someone at the device
+  // (reset button) and not by a restart over the network. A logged in user can
+  // then upload a firmware without signature (api/firmware?unsigned=1). The
+  // device restarts after the upload, so it is only possible once.
+  void setPhysicalSetup(bool physical) { _physicalSetup = physical; }
+#endif
   virtual void loop();
 
   bool isSslEnabled() {

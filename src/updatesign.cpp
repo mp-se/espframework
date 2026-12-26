@@ -29,6 +29,8 @@
 
 namespace {
 
+bool unsignedAllowed = false;
+
 // Accepts a signature from any of the keys, without keys nothing is accepted
 class MultiKeyVerifier : public UpdaterVerifyClass {
  private:
@@ -42,6 +44,10 @@ class MultiKeyVerifier : public UpdaterVerifyClass {
 
   bool verify(SHA2Builder* hash, const void* signature,
               size_t signatureLen) override {
+    if (unsignedAllowed) {
+      Log.warning(F("UPD : Signature is not checked for this update." CR));
+      return true;
+    }
     for (auto& key : _keys) {
       if (key->verify(hash, signature, signatureLen)) return true;
     }
@@ -90,6 +96,8 @@ bool installUpdateSignature(const uint8_t* publicKeyPem, size_t length) {
              static_cast<int>(verifier->count()));
   return true;
 }
+
+void allowUnsignedUpdate(bool allow) { unsignedAllowed = allow; }
 
 #endif  // UPDATE_SIGN
 
