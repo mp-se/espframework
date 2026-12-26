@@ -64,7 +64,10 @@ class BaseWebServer {
   WebConfigInterface *_webConfig;
   String _wifiScanData;
 
-  int _uploadReturn = 200;
+  // Result of the current upload (firmware or file), 0 = not finished. The
+  // reason is a code that the UI translates.
+  int _uploadReturn = 0;
+  const char *_uploadError = "";
   uint32_t _uploadedSize = 0;
   uint32_t _rebootTimer = 0;
   uint32_t _wifiPortalTimer = 0;  // Last activity
@@ -158,6 +161,10 @@ class BaseWebServer {
   esp_err_t webHandleUploadFirmware(PsychicRequest *request, String filename,
                                     uint64_t index, uint8_t *data, size_t len,
                                     bool final);
+  esp_err_t webHandleUploadResult(PsychicRequest *request,
+                                  PsychicResponse *response);
+  void abortUpload();
+  esp_err_t rejectUpload(int code, const char *reason);
   esp_err_t webHandleUploadFile(PsychicRequest *request, String filename,
                                 size_t index, uint8_t *data, size_t len,
                                 bool final);

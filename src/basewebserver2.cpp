@@ -161,30 +161,38 @@ esp_err_t BaseWebServer::webHandleUploadFirmware(PsychicRequest *request,
                                                  String filename,
                                                  uint64_t index, uint8_t *data,
                                                  size_t len, bool final) {
-  if (!isAuthenticated(request)) {
+  // PsychicHttp ignores the return value and continues with the rest of the
+  // file, so a rejected upload must be skipped here. The reply is sent by
+  // webHandleUploadResult() when the whole request has been received.
+  if (!index) {
+    // An update is still open if the connection was lost in the last upload
+    abortUpload();
+    _uploadReturn = 0;
+    _uploadError = "";
+  } else if (_uploadReturn != 0) {
     return ESP_FAIL;
+  }
+
+  if (!isAuthenticated(request)) {  // Has sent the reply
+    return rejectUpload(401, "");
   }
 
   uint32_t maxSketchSpace = MAX_SKETCH_SPACE;
   Log.verbose(F("WEB : BaseWebHandler callback for /api/firmware." CR));
 
   if (!index) {
-    _uploadedSize = 0;
-
     String error;
     if (!validateFirmwareImage(data, len, error)) {
-      _uploadReturn = 400;
       Log.error(F("WEB : Rejected firmware upload: %s." CR), error.c_str());
-      return ESP_FAIL;
+      return rejectUpload(400, "not_firmware");
     }
 
 #if defined(ESPFWK_UNSIGNED_UPLOAD)
     bool skipSignature = request->hasParam("unsigned") &&
                          request->getParam("unsigned")->value() == "1";
     if (skipSignature && !isUnsignedUploadAllowed()) {
-      _uploadReturn = 403;
       Log.error(F("WEB : Upload without signature is not allowed." CR));
-      return ESP_FAIL;
+      return rejectUpload(403, "not_allowed");
     }
 #endif
 
@@ -199,15 +207,15 @@ esp_err_t BaseWebServer::webHandleUploadFirmware(PsychicRequest *request,
     }
 
     if (!Update.begin(updateSize, U_FLASH, LED_BUILTIN)) {
-      _uploadReturn = 500;
-      Log.error(F("WEB : Not enough space to store for this firmware (%d)." CR),
-                updateSize);
-      return ESP_FAIL;  // Abort upload immediately on init failure
+      Log.error(F("WEB : Failed to start update, size %d, error %d." CR),
+                updateSize, Update.getError());
+      return Update.getError() == UPDATE_ERROR_SIZE
+                 ? rejectUpload(413, "too_large")
+                 : rejectUpload(500, "flash");
     } else {
 #if defined(ESPFWK_UNSIGNED_UPLOAD)
       allowUnsignedUpdate(skipSignature);
 #endif
-      _uploadReturn = 200;
       Log.notice(F("WEB : Start firmware upload, max sketch size %d kb, size "
                    "%d kb." CR),
                  maxSketchSpace / 1024, updateSize / 1024);
@@ -217,15 +225,11 @@ esp_err_t BaseWebServer::webHandleUploadFirmware(PsychicRequest *request,
   _uploadedSize += len;
 
   if (_uploadedSize > maxSketchSpace) {
-    _uploadReturn = 500;
     Log.error(F("WEB : Firmware file is too large." CR));
-    Update.abort();  // Cleanup on size error
-    return ESP_FAIL;
+    return rejectUpload(413, "too_large");
   } else if (Update.write(data, len) != len) {
-    _uploadReturn = 500;
     Log.error(F("WEB : Failed writing firmware chunk, bytes: %d." CR), len);
-    Update.abort();  // Cleanup on write error
-    return ESP_FAIL;
+    return rejectUpload(500, "flash");
   } else {
     EspSerial.print(".");
   }
@@ -240,28 +244,88 @@ esp_err_t BaseWebServer::webHandleUploadFirmware(PsychicRequest *request,
 #endif
     if (success) {
       Log.notice(F("WEB : Firmware verified and scheduled for reboot." CR));
-      request->response()->send(200);
+      _uploadReturn = 200;
+      _uploadedSize = 0;
 
-      // Schedule reboot after response is sent
+      // The delay is long enough to send the reply first
       _rebootTimer = millis();
       _rebootTask = true;
     } else {
+#if defined(UPDATE_SIGN)
+      if (Update.getError() == UPDATE_ERROR_SIGN) {
+        Log.error(F("WEB : Rejected firmware, signature is missing or not "
+                    "valid." CR));
+        return rejectUpload(400, "signature");
+      }
+#endif
       Log.error(F("WEB : Failed to finish firmware flashing, error %d." CR),
                 Update.getError());
-      request->response()->send(500);
-      _uploadReturn = 500;
+      return rejectUpload(500, "flash");
     }
   }
 
   return ESP_OK;
 }
 
+// Cleans up an upload that did not finish. _uploadedSize is 0 when no update
+// has been started by a firmware upload.
+void BaseWebServer::abortUpload() {
+  if (_uploadedSize) Update.abort();
+  _uploadedSize = 0;
+
+  if (_tempFile) {
+    String path = _tempFile.path();
+    _tempFile.close();
+    LittleFS.remove(path);
+  }
+}
+
+esp_err_t BaseWebServer::rejectUpload(int code, const char *reason) {
+  abortUpload();
+  _uploadReturn = code;
+  _uploadError = reason;
+  return ESP_FAIL;
+}
+
+// Called once, when the whole request has been received
+esp_err_t BaseWebServer::webHandleUploadResult(PsychicRequest *request,
+                                               PsychicResponse *response) {
+  int code = _uploadReturn;
+  _uploadReturn = 0;
+
+  if (code == 401) return ESP_FAIL;  // isAuthenticated() has sent the reply
+
+  if (code == 200)
+    return response->send(200, "application/json", "{\"success\":true}");
+
+  if (code == 0) {  // No file, or the end of it is missing
+    Log.error(F("WEB : Upload is not complete." CR));
+    abortUpload();
+    code = 400;
+    _uploadError = "not_complete";
+  }
+
+  String json = "{\"success\":false,\"error\":\"";
+  json += _uploadError;
+  json += "\"}";
+  return response->send(code, "application/json", json.c_str());
+}
+
 esp_err_t BaseWebServer::webHandleUploadFile(PsychicRequest *request,
                                              String filename, size_t index,
                                              uint8_t *data, size_t len,
                                              bool final) {
-  if (!isAuthenticated(request)) {
+  // A rejected upload is skipped, see webHandleUploadFirmware()
+  if (!index) {
+    abortUpload();
+    _uploadReturn = 0;
+    _uploadError = "";
+  } else if (_uploadReturn != 0) {
     return ESP_FAIL;
+  }
+
+  if (!isAuthenticated(request)) {  // Has sent the reply
+    return rejectUpload(401, "");
   }
 
   uint32_t freeBytes = LittleFS.totalBytes() > LittleFS.usedBytes()
@@ -277,26 +341,22 @@ esp_err_t BaseWebServer::webHandleUploadFile(PsychicRequest *request,
 
     if (request->contentLength() > maxFileSize) {
       Log.error(F("WEB : File is too large to fit in file system." CR));
-      return ESP_FAIL;  // Abort upload immediately
+      return rejectUpload(413, "too_large");
     }
 
     _tempFile = LittleFS.open("/" + filename, "w");
     if (!_tempFile) {
       Log.error(F("WEB : Failed to create file for upload: %s." CR),
                 filename.c_str());
-      return ESP_FAIL;
+      return rejectUpload(500, "write");
     }
-    _uploadReturn = 200;
   }
 
   if (len) {
     if (_tempFile.write(data, len) != len) {
       Log.error(F("WEB : Failed writing file data, requested %d bytes." CR),
                 len);
-      _tempFile.close();
-      LittleFS.remove("/" + filename);  // Cleanup incomplete file
-      _uploadReturn = 500;
-      return ESP_FAIL;
+      return rejectUpload(500, "write");
     }
     EspSerial.print(".");
   }
@@ -304,11 +364,7 @@ esp_err_t BaseWebServer::webHandleUploadFile(PsychicRequest *request,
   if (final) {
     Log.notice(F("WEB : Finished file upload." CR));
     _tempFile.close();
-    if (_uploadReturn == 200) {
-      return request->response()->send(200);
-    } else {
-      return request->response()->send(500);
-    }
+    _uploadReturn = 200;
   }
 
   return ESP_OK;
@@ -736,6 +792,9 @@ void BaseWebServer::setupWebHandlers() {
       &BaseWebServer::webHandleUploadFile, this, std::placeholders::_1,
       std::placeholders::_2, std::placeholders::_3, std::placeholders::_4,
       std::placeholders::_5, std::placeholders::_6));
+  fileUploadHandler->onRequest((PsychicHttpRequestCallback)std::bind(
+      &BaseWebServer::webHandleUploadResult, this, std::placeholders::_1,
+      std::placeholders::_2));
   _server->on("/api/filesystem/upload", HTTP_POST, fileUploadHandler);
   _server->on(
       "/api/filesystem", HTTP_POST,
@@ -754,6 +813,9 @@ void BaseWebServer::setupWebHandlers() {
       &BaseWebServer::webHandleUploadFirmware, this, std::placeholders::_1,
       std::placeholders::_2, std::placeholders::_3, std::placeholders::_4,
       std::placeholders::_5, std::placeholders::_6));
+  firmwareUploadHandler->onRequest((PsychicHttpRequestCallback)std::bind(
+      &BaseWebServer::webHandleUploadResult, this, std::placeholders::_1,
+      std::placeholders::_2));
   _server->on("/api/firmware", HTTP_POST, firmwareUploadHandler);
   _server->on("*", HTTP_OPTIONS,
               [](PsychicRequest *request, PsychicResponse *response) {
