@@ -285,8 +285,10 @@ void BaseWebServer::webHandlePageNotFound(
   }
 
   if (request->method() == HTTP_OPTIONS) {
-    Log.notice(F("WEB : Got OPTIONS request for %s." CR),
-               request->url().c_str());
+#if LOG_LEVEL == 6
+    Log.verbose(F("WEB : Got OPTIONS request for %s." CR),
+                request->url().c_str());
+#endif
     if (_webConfig->isCorsAllowed()) {
       AsyncWebServerResponse *resp = request->beginResponse(200);
       resp->addHeader("Access-Control-Allow-Credentials", "true");
@@ -444,7 +446,9 @@ void BaseWebServer::webHandleWifiScanStatus(AsyncWebServerRequest *request) {
     return;
   }
 
-  Log.notice(F("WEB : webServer callback for /api/wifi/scan/status." CR));
+#if LOG_LEVEL == 6
+  Log.verbose(F("WEB : webServer callback for /api/wifi/scan/status." CR));
+#endif
 
   if (_wifiScanTask || !_wifiScanData.length()) {
     AsyncJsonResponse *response = new AsyncJsonResponse(false);
@@ -482,7 +486,9 @@ void BaseWebServer::webHandleRestart(AsyncWebServerRequest *request) {
 }
 
 void BaseWebServer::webHandlePing(AsyncWebServerRequest *request) const {
-  Log.notice(F("WEB : webServer callback for /api/ping." CR));
+#if LOG_LEVEL == 6
+  Log.verbose(F("WEB : webServer callback for /api/ping." CR));
+#endif
   AsyncJsonResponse *response = new AsyncJsonResponse(false);
   JsonObject obj = response->getRoot().as<JsonObject>();
   obj[PARAM_STATUS] = true;

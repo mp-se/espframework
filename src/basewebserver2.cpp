@@ -89,12 +89,16 @@ bool BaseWebServer::isValidToken(const String &token) {
   if (!token.length()) return false;
 
   if (token == _authToken) {
-    Log.info(F("WEB : Authorized with token." CR));
+#if LOG_LEVEL == 6
+    Log.verbose(F("WEB : Authorized with token." CR));
+#endif
     return true;
   }
 
   if (!isSslEnabled() && token == _webConfig->getID()) {
-    Log.info(F("WEB : Authorized with device id." CR));
+#if LOG_LEVEL == 6
+    Log.verbose(F("WEB : Authorized with device id." CR));
+#endif
     return true;
   }
   return false;
@@ -617,7 +621,9 @@ esp_err_t BaseWebServer::webHandleWifiScanStatus(PsychicRequest *request) {
     return ESP_FAIL;
   }
 
-  Log.notice(F("WEB : webServer callback for /api/wifi/scan/status." CR));
+#if LOG_LEVEL == 6
+  Log.verbose(F("WEB : webServer callback for /api/wifi/scan/status." CR));
+#endif
 
   if (_wifiScanTask || !_wifiScanData.length()) {
     JsonDocument doc;
@@ -665,7 +671,9 @@ esp_err_t BaseWebServer::webHandleRestart(PsychicRequest *request) {
 
 esp_err_t BaseWebServer::webHandlePing(PsychicRequest *request) {
   PsychicResponse response(request);
-  Log.notice(F("WEB : webServer callback for /api/ping." CR));
+#if LOG_LEVEL == 6
+  Log.verbose(F("WEB : webServer callback for /api/ping." CR));
+#endif
   bool auth = false;
 
   if (request->hasHeader("Authorization")) {
@@ -824,8 +832,10 @@ void BaseWebServer::setupWebHandlers() {
   _server->on("/api/firmware", HTTP_POST, firmwareUploadHandler);
   _server->on("*", HTTP_OPTIONS,
               [](PsychicRequest *request, PsychicResponse *response) {
-                Log.notice(F("WEB : Got OPTIONS request url=%s." CR),
-                           request->url().c_str());
+#if LOG_LEVEL == 6
+                Log.verbose(F("WEB : Got OPTIONS request url=%s." CR),
+                            request->url().c_str());
+#endif
                 return response->send(200);
               });
   _server->onNotFound(
