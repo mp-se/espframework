@@ -50,6 +50,10 @@ class BasePush {
   void allocateSecure() {
     if (_wifiSecure == nullptr) _wifiSecure.reset(new SecureClient());
     _wifiSecure->setupValidation();
+#if !defined(ESP8266)
+    // setTimeout() on the http or mqtt client doesn't include the handshake
+    _wifiSecure->setHandshakeTimeout(_config->getPushTimeout());
+#endif
   }
 
   String sendTcp(String& payload, const char* target);

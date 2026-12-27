@@ -77,6 +77,8 @@ class BaseWebServer {
   volatile bool _wifiScanTask = false;
   volatile bool _rebootTask = false;
   String _authToken;
+  uint8_t _loginFailures = 0;  // In a row
+  uint32_t _loginTimer = 0;    // Last failed login
   SerialWebSocket *_serialWs = nullptr;
 
   void resetWifiPortalTimer() { _wifiPortalTimer = millis(); }

@@ -44,6 +44,12 @@ bool hasCaCustom();
 
 class SecureClient : public WiFiClientSecure {
  public:
+#if !defined(ESP8266)
+  // The default is 120 seconds, a server that doesn't answer would keep the
+  // device awake
+  SecureClient() { setHandshakeTimeout(10); }
+#endif
+
   /**
    * Call before each connection. With a bundle or a custom certificate on the
    * file system the server must have a valid certificate or the connection

@@ -42,6 +42,14 @@
 #define ESPFWK_ADMIN_PASS_MAX_LENGTH 64
 #endif
 
+// Failed logins in a row before the login is locked, and for how long (seconds)
+#if !defined(ESPFWK_LOGIN_MAX_FAILURES)
+#define ESPFWK_LOGIN_MAX_FAILURES 5
+#endif
+#if !defined(ESPFWK_LOGIN_LOCK_TIME)
+#define ESPFWK_LOGIN_LOCK_TIME 30
+#endif
+
 static bool isSafeLanguageFilePath(const String& path) {
   return path.length() > 0 && path.length() <= 96 && path.startsWith("/") &&
          path.indexOf("..") == -1 && path.indexOf('\\') == -1 &&
@@ -420,12 +428,31 @@ esp_err_t BaseWebServer::webHandleAuth(PsychicRequest *request) {
   }
 #endif
   if (isSslEnabled()) {
+    // Slows down password guessing. Only in memory, a restart removes the lock
+    if (_loginFailures >= ESPFWK_LOGIN_MAX_FAILURES) {
+      if (!LoopTimer::hasElapsed(_loginTimer, ESPFWK_LOGIN_LOCK_TIME * 1000U)) {
+        Log.warning(F("WEB : Too many failed logins, login is locked." CR));
+        return response.send(429);
+      }
+      _loginFailures = 0;
+    }
+
     Log.notice(F("WEB : Performing basic authentication." CR));
 
     if (!request->authenticate(_webConfig->getAdminUser(),
                                _webConfig->getAdminPass())) {
+      // The UI tries an empty password when the page is loaded, not a guess
+      // since the password can't be empty
+      String empty =
+          "Basic " + base64::encode(String(_webConfig->getAdminUser()) + ":");
+      if (request->hasHeader("Authorization") &&
+          request->header("Authorization") != empty) {
+        _loginFailures++;
+        _loginTimer = millis();
+      }
       return response.send(401);
     }
+    _loginFailures = 0;
   }
 
   // Generate unique auth token
