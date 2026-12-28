@@ -24,7 +24,7 @@
 // Default time (seconds) the wifi portal is active. Can be overridden at build
 // time, e.g. -D ESPFWK_WIFI_PORTAL_TIMEOUT=600
 #if !defined(ESPFWK_WIFI_PORTAL_TIMEOUT)
-#define ESPFWK_WIFI_PORTAL_TIMEOUT 120
+#define ESPFWK_WIFI_PORTAL_TIMEOUT 240
 #endif
 
 class BaseConfig : public WifiConfigInterface,
@@ -363,6 +363,7 @@ class BaseConfig : public WifiConfigInterface,
   bool saveFile();
   bool loadFile();
   bool saveFileWifiOnly();
+  bool eraseStorage();
   void checkFileSystem() const;
   bool isSaveNeeded() const { return _saveNeeded; }
   void setSaveNeeded() { _saveNeeded = true; }

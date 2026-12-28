@@ -22,6 +22,8 @@
 
 #if !defined(ESP8266)
 #include <Preferences.h>
+#include <esp_partition.h>
+#include <nvs_flash.h>
 #endif
 
 BaseConfig::BaseConfig(String baseMDNS, String fileName) {
@@ -371,6 +373,33 @@ bool BaseConfig::saveFileWifiOnly() {
   _saveNeeded = false;
   Log.notice(F("CFG : WIFI configuration saved to %s." CR), _fileName.c_str());
   return true;
+}
+
+// Erases everything that is stored on the device, also the wifi. The device
+// must be restarted afterwards, nothing can be saved until then.
+bool BaseConfig::eraseStorage() {
+  Log.notice(F("CFG : Erasing the file system and all stored settings." CR));
+  _saveNeeded = false;
+  LittleFS.end();
+
+#if defined(ESP8266)
+  // The SDK has its own copy of the wifi settings
+  bool fs = LittleFS.format();
+  bool settings = ESP.eraseConfig();
+#else
+  // Formatting would leave the old data (passwords, private key) in the flash
+  const esp_partition_t* part = esp_partition_find_first(
+      ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_DATA_SPIFFS, NULL);
+  bool fs = part && esp_partition_erase_range(part, 0, part->size) == ESP_OK;
+  // The backup of the wifi settings and the copy that the wifi driver has
+  bool settings = nvs_flash_erase() == ESP_OK;
+#endif
+
+  if (!fs || !settings) {
+    Log.error(F("CFG : Failed to erase, file system %d, settings %d." CR), fs,
+              settings);
+  }
+  return fs && settings;
 }
 
 #ifndef ESP8266

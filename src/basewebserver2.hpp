@@ -74,6 +74,7 @@ class BaseWebServer {
   uint32_t _wifiSetupTimer = 0;   // Start of the setup mode
 
   bool _wifiSetup = false;
+  bool _wifiSetupClient = false;  // Somebody has connected to the setup wifi
   volatile bool _wifiScanTask = false;
   volatile bool _rebootTask = false;
   String _authToken;

@@ -105,6 +105,12 @@ constexpr auto PARAM_WIFI_PORTAL_TIMEOUT = "wifi_portal_timeout";
 #if !defined(ESPFWK_WIFI_PORTAL_MAX_TIME)
 #define ESPFWK_WIFI_PORTAL_MAX_TIME 900
 #endif
+
+// Time without wifi before a new search for the network is made (ms)
+#if !defined(ESPFWK_WIFI_RECONNECT_TIME)
+#define ESPFWK_WIFI_RECONNECT_TIME 30000U
+#endif
+
 constexpr auto PARAM_WIFI_CONNECT_TIMEOUT = "wifi_connect_timeout";
 constexpr auto PARAM_PUSH_TIMEOUT = "push_timeout";
 constexpr auto PARAM_DARK_MODE = "dark_mode";

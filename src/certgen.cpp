@@ -38,8 +38,10 @@ constexpr auto KEY_FILE = "/server.key";
 
 // There is no clock when the device starts the first time so the validity is
 // a fixed long period. The browser will warn anyway since it is self signed.
-constexpr auto CERT_NOT_BEFORE = "20260101000000";
-constexpr auto CERT_NOT_AFTER = "20560101000000";
+// The start must be before 2019-07-01: Apple only accepts 825 days for later
+// certificates, and otherwise calls it "not standards compliant".
+constexpr auto CERT_NOT_BEFORE = "20190101000000";
+constexpr auto CERT_NOT_AFTER = "20490101000000";
 
 constexpr size_t PEM_BUFFER_SIZE = 1536;
 

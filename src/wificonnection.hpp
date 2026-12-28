@@ -57,6 +57,15 @@ class WifiConnection {
   const uint8_t _minResetCount = 2;
 
   void connectAsync(String ssid, String pass, wifi_mode_t mode);
+#if !defined(ESP8266)
+  String _ssid;  // Last network that was used, to connect again
+  String _pass;
+  bool _hasConnected = false;
+  uint32_t _connectedTimer = 0;
+  volatile uint8_t _disconnectReason = 0;
+
+  void checkConnection();
+#endif
   bool waitForConnection(int maxTime);
   void readReset();
   void writeReset();

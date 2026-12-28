@@ -130,6 +130,13 @@ bool BaseWebServer::isWifiPortalExpired() const {
 void BaseWebServer::loop() {
   if (!_server) return;
 
+  // The user needs time to log in after connecting to the wifi. Only once, so
+  // that a client that isn't logged in can't keep the setup mode running.
+  if (_wifiSetup && !_wifiSetupClient && WiFi.softAPgetStationNum() > 0) {
+    _wifiSetupClient = true;
+    resetWifiPortalTimer();
+  }
+
   if (_wifiSetup && isWifiPortalExpired()) {
     Log.notice(F("WEB : Wifi portal timeout, reboot device." CR));
     delay(500);

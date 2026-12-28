@@ -94,7 +94,7 @@ this is set by default and others it needs to be defined. This applies to boards
 These set a value instead of enabling a feature. The default is used if the flag is not defined.
 
 - ESPFWK_OTA_VERSION_FILE, name of the file on the OTA server with the latest version (default "version.json"), e.g. `-D ESPFWK_OTA_VERSION_FILE=\"version32c3.json\"`
-- ESPFWK_WIFI_PORTAL_TIMEOUT, default time in seconds that the wifi portal is active (default 120), e.g. `-D ESPFWK_WIFI_PORTAL_TIMEOUT=600`
+- ESPFWK_WIFI_PORTAL_TIMEOUT, default time in seconds that the wifi portal is active (default 240), e.g. `-D ESPFWK_WIFI_PORTAL_TIMEOUT=600`
 
 ## Create own SSL cert and key
 

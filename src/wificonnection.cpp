@@ -175,7 +175,34 @@ void WifiConnection::startAP(wifi_mode_t _mode) {
              WiFi.softAPIP().toString().c_str());
 }
 
+#if !defined(ESP8266)
+// Arduino only connects again after some of the reasons, and only to the same
+// access point when one was selected. Without this the device could stay
+// offline until it was restarted.
+void WifiConnection::checkConnection() {
+  if (!_hasConnected) return;
+
+  if (WiFi.isConnected()) {
+    _connectedTimer = millis();
+    return;
+  }
+
+  if (!LoopTimer::hasElapsed(_connectedTimer, ESPFWK_WIFI_RECONNECT_TIME))
+    return;
+
+  Log.warning(F("WIFI: Connection lost, reason %d, connecting again." CR),
+              _disconnectReason);
+  WiFi.disconnect();  // Stops an ongoing attempt, needed for a new search
+  connectAsync(_ssid, _pass, WiFi.getMode());
+  _connectedTimer = millis();
+}
+#endif
+
 void WifiConnection::loop() {
+#if !defined(ESP8266)
+  checkConnection();
+#endif
+
   if (LoopTimer::hasElapsed(_timer, _timeout)) {
     _timer = millis();
     _resetCounter = 0;
@@ -228,6 +255,10 @@ const uint8_t *WifiConnection::findStrongestAP(String &ssid) {
 }
 
 void WifiConnection::connectAsync(String ssid, String pass, wifi_mode_t mode) {
+#if !defined(ESP8266)
+  _ssid = ssid;
+  _pass = pass;
+#endif
   WiFi.persistent(true);
   WiFi.mode(mode);
 
@@ -274,6 +305,20 @@ bool WifiConnection::waitForConnection(int maxTime) {
   Log.notice(F("WIFI: Connected to wifi %s ip=%s." CR), WiFi.SSID().c_str(),
              getIPAddress().c_str());
   Log.notice(F("WIFI: Using mDNS name %s." CR), _wifiConfig->getMDNS());
+
+#if !defined(ESP8266)
+  if (!_hasConnected) {
+    WiFi.onEvent(
+        [this](arduino_event_id_t, arduino_event_info_t info) {
+          // Not the reason for our own disconnect in checkConnection()
+          if (info.wifi_sta_disconnected.reason != WIFI_REASON_ASSOC_LEAVE)
+            _disconnectReason = info.wifi_sta_disconnected.reason;
+        },
+        ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
+  }
+  _hasConnected = true;
+  _connectedTimer = millis();
+#endif
   return true;
 }
 
