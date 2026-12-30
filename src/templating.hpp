@@ -38,6 +38,15 @@ class TemplatingEngine {
   char _buffer[20] = "";
   std::unique_ptr<char[]> _output;
 
+  // Parts of a template with a repeat block, see begin()
+  bool _hasBlock = false;
+  String _body;
+  String _block;
+  String _separator;
+  String _after;
+
+  const char *render(const char *base);
+
   void transform(const char *format) {
     int len = strlen(format);
     int size = len;
@@ -134,8 +143,33 @@ class TemplatingEngine {
     }
   }
 
-  void freeMemory() { _output.reset(); }
+  void freeMemory() {
+    _output.reset();
+    _hasBlock = false;
+    _body = _block = _separator = _after = String();
+  }
+
+  // The result is valid until the next call to the engine
   const char *create(const char *base);
+
+  // Creates a document where one part of the template is written several times
+  // with different values:
+  //
+  //   before ${repeat} item ${separator} between ${end} after
+  //
+  // ${separator} is optional, the text after it is only written between items.
+  // begin() writes the first item. Change the values with setVal() and call
+  // addRepeat() for each of the following. The text outside of the block has
+  // the values from begin(). Without a complete block this works as create(),
+  // and create() writes the block once.
+  //
+  // Don't call create() before end(). Returns true if there is a block.
+  bool begin(const char *base);
+  // Returns false, and adds nothing, when there is no block or when the
+  // document would be longer than maxSize.
+  bool addRepeat(size_t maxSize);
+  // The result is valid until the next call to the engine
+  const char *end();
 };
 
 #endif  // SRC_TEMPLATING_HPP_

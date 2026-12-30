@@ -30,6 +30,7 @@ This is a framework that I use in my own ESP projects as a base. It contains a l
 - Added support for Arduino 3.x
 - Added alternative http server, PsychicHttp that supports SSL (but not ESP8266), default is still AsyncWebServer
 - Enabled SSL support in PsychicHttp
+- Added repeat block in TemplatingEngine, to create a document with a list
 
 ## Changes from 1.0 to 1.1
 
@@ -488,6 +489,17 @@ const char *template = "{ 'name': '${mdns}' }";
 
 engine.setVal("${mdns}", myConfig.getMDNS());
 const char *out = engine.create(template);
+```
+
+A part of the template can be written several times with different values, for instance to send a list. The text between `${separator}` and `${end}` is only written between the items and can be left out. The names `${repeat}`, `${separator}` and `${end}` are reserved for this. `create()` writes the block once.
+```cpp
+engine.setVal("${temp}", 20);
+engine.begin("{ 'temps': [${repeat}${temp}${separator},${end}] }"); // First item
+
+engine.setVal("${temp}", 21);
+engine.addRepeat(8000); // Next item, false if the document would be longer than 8000 characters
+
+const char *out = engine.end(); // { 'temps': [20,21] }
 ```
 
 ## class BasePush
