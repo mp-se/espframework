@@ -116,11 +116,54 @@ void SerialDebug::setup(const uint32_t serialSpeed, uint8_t tx, uint8_t rx) {
   EspSerial.begin(serialSpeed, SERIAL_8N1, tx);
 #else
   EspSerial.begin(serialSpeed);
+#if defined(ESP32) && ARDUINO_USB_CDC_ON_BOOT && ARDUINO_USB_MODE
+  // Number of tries of about 20 ms each when no program reads the USB port, the
+  // default (100) stops each write for 2 seconds. Must not be 0, the counter in
+  // the arduino core then wraps and the write never returns.
+  EspSerial.setTxTimeoutMs(10);
+#endif
 #endif
 }
 
+#if defined(ESP32) && ARDUINO_USB_CDC_ON_BOOT && ARDUINO_USB_MODE && \
+    !defined(ESPFWK_USE_SERIAL_PINS)
+// With a computer connected to the USB port but no program reading it, a write
+// waits for a timeout (see setup()). The log is written one character at a time,
+// so a start could take minutes. After a slow write the output is skipped for a
+// while, then the port is tried again.
+class UsbLogOutput : public Print {
+ private:
+  static constexpr uint32_t SLOW_WRITE_MS = 100;
+  static constexpr uint32_t PAUSE_MS = 1000;
+
+  volatile bool _paused = false;
+  volatile uint32_t _pauseStart = 0;
+
+ public:
+  size_t write(uint8_t c) override { return write(&c, 1); }
+
+  size_t write(const uint8_t *buf, size_t size) override {
+    const uint32_t start = millis();
+    if (_paused && start - _pauseStart < PAUSE_MS) return size;
+
+    const size_t written = EspSerial.write(buf, size);
+    const uint32_t end = millis();
+    _pauseStart = end;
+    _paused = end - start >= SLOW_WRITE_MS;
+    return written;
+  }
+};
+
+Print *getLogOutput(Print *p) {
+  static UsbLogOutput usbOutput;
+  return p == &EspSerial ? &usbOutput : p;
+}
+#else
+Print *getLogOutput(Print *p) { return p; }
+#endif
+
 void SerialDebug::begin(Print *p) {
-  getLog()->begin(LOG_LEVEL, p, true);
+  getLog()->begin(LOG_LEVEL, getLogOutput(p), true);
   getLog()->setPrefix(printTimestamp);
   getLog()->notice(F("SDBG: Serial logging started at %d." CR), _serialSpeed);
 }

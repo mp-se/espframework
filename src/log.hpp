@@ -48,6 +48,10 @@ void writeErrorLogLarge(const char* format, ...);  // 400 char buffer
 void dumpErrorLog1();
 void dumpErrorLog2();
 
+// Returns the output to use for the log. Same as p, except for the USB port in
+// the chip (C3, S3): that output is skipped while no program reads the port.
+Print* getLogOutput(Print* p);
+
 #if defined(ESPFWK_USE_SERIAL_PINS) && !defined(ESP8266)
 #define EspSerial Serial1
 #else

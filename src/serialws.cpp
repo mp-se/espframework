@@ -29,7 +29,7 @@ void SerialWebSocket::begin(AsyncWebServer *server, Print *secondary) {
 
   Log.notice(F("WS  : Starting serial websocket" CR));
   _server = server;
-  _secondayLog = secondary;
+  _secondayLog = getLogOutput(secondary);
   _webSocket = new AsyncWebSocket("/serialws");
   _server->addHandler(_webSocket);
 }

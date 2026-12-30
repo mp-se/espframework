@@ -29,7 +29,7 @@ void SerialWebSocket::begin(PsychicHttpServer *server, Print *secondary,
 
   Log.notice(F("WS  : Starting serial websocket" CR));
   _server = server;
-  _secondayLog = secondary;
+  _secondayLog = getLogOutput(secondary);
   _validator = validator;
   _webSocket = new PsychicWebSocketHandler();
   _webSocket->onFrame(
