@@ -53,6 +53,13 @@ extern const uint8_t appCssEnd[] asm("_binary_html_app_css_gz_end");
 extern const uint8_t faviconIcoStart[] asm("_binary_html_favicon_ico_gz_start");
 extern const uint8_t faviconIcoEnd[] asm("_binary_html_favicon_ico_gz_end");
 
+// File that is a part of the firmware
+struct EmbeddedFile {
+  const char *name;  // Path, for example /lang_de.json.gz
+  const uint8_t *start;
+  const uint8_t *end;
+};
+
 class BaseWebServer {
  protected:
   std::unique_ptr<PsychicHttpServer> _server;
@@ -107,6 +114,9 @@ class BaseWebServer {
     return _wifiSetup && _physicalSetup && isSslEnabled() && isClaimed();
   }
 #endif
+
+  const EmbeddedFile *_embeddedLanguages = nullptr;
+  size_t _embeddedLanguageCount = 0;
 
   esp_err_t webReturnIndexHtml(PsychicRequest *request) {
     Log.notice(F("WEB : webServer callback for /index.html (Memory)." CR));
@@ -209,6 +219,12 @@ class BaseWebServer {
   // device restarts after the upload, so it is only possible once.
   void setPhysicalSetup(bool physical) { _physicalSetup = physical; }
 #endif
+  // Languages in the firmware, sent by /api/language when the file is not on the
+  // file system. The list is not copied and must stay valid.
+  void setEmbeddedLanguages(const EmbeddedFile *files, size_t count) {
+    _embeddedLanguages = files;
+    _embeddedLanguageCount = files != nullptr ? count : 0;
+  }
   virtual void loop();
 
   bool isSslEnabled() {

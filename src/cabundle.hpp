@@ -23,10 +23,11 @@
 #include <WiFiClientSecure.h>
 
 // Checks the certificate of the servers the device connects to (push and ota)
-// against the root certificates in a file on LittleFS. The file has the format
-// of the ESP-IDF certificate bundle (gen_crt_bundle.py), but it is searched on
-// the file system. The function in Arduino (setCACertBundle) needs the complete
-// bundle in memory and also links a 69 kb bundle into the firmware.
+// against the root certificates in a file on LittleFS or in the firmware. The
+// file has the format of the ESP-IDF certificate bundle (gen_crt_bundle.py), but
+// it is searched where it is stored. The function in Arduino
+// (setCACertBundle) needs the complete bundle in memory and also links a 69 kb
+// bundle into the firmware.
 //
 // Only for ESP32 with Arduino 3.x, on all others the certificate is not
 // checked.
@@ -40,6 +41,14 @@ constexpr auto CA_CUSTOM_FILENAME = "/ca_custom.crt";
 /** Servers are validated if there is a bundle, a custom certificate or both. */
 bool hasCaBundle();
 bool hasCaCustom();
+
+/**
+ * Bundle that is a part of the firmware, used when there is no bundle on the
+ * file system. Not set by default. The data is not copied and must stay valid,
+ * nullptr stops using it.
+ */
+void setEmbeddedCaBundle(const uint8_t* data, size_t size);
+bool hasEmbeddedCaBundle();
 #endif
 
 class SecureClient : public WiFiClientSecure {
@@ -52,9 +61,9 @@ class SecureClient : public WiFiClientSecure {
 
   /**
    * Call before each connection. With a bundle or a custom certificate on the
-   * file system the server must have a valid certificate or the connection
-   * fails, also if the files are damaged. Without them all certificates are
-   * accepted.
+   * file system, or an embedded bundle, the server must have a valid
+   * certificate or the connection fails, also if the files are damaged. Without
+   * them all certificates are accepted.
    */
   void setupValidation();
 };

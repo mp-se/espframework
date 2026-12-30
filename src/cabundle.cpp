@@ -48,24 +48,45 @@ bool hasCaBundle() { return LittleFS.exists(CA_BUNDLE_FILENAME); }
 bool hasCaCustom() { return LittleFS.exists(CA_CUSTOM_FILENAME); }
 
 namespace {
+const uint8_t* embeddedBundle = nullptr;
+size_t embeddedSize = 0;
+}  // namespace
+
+void setEmbeddedCaBundle(const uint8_t* data, size_t size) {
+  embeddedBundle = size > 0 ? data : nullptr;
+  embeddedSize = embeddedBundle != nullptr ? size : 0;
+}
+
+bool hasEmbeddedCaBundle() { return embeddedBundle != nullptr; }
+
+namespace {
 
 class CaBundle {
  private:
   File _file;
+  bool _embedded = false;
   uint32_t _count = 0;
   std::unique_ptr<uint8_t[]> _buf;
   size_t _nameLen = 0;
   size_t _keyLen = 0;
 
   bool read(uint32_t pos, uint8_t* data, size_t len) {
+    if (_embedded) {
+      if (pos > embeddedSize || len > embeddedSize - pos) return false;
+      memcpy(data, embeddedBundle + pos, len);
+      return true;
+    }
     return _file.seek(pos) && _file.read(data, len) == len;
   }
 
  public:
   bool open() {
-    _file = LittleFS.open(CA_BUNDLE_FILENAME, "r");
+    // A damaged file is an error, the embedded bundle is not used instead
+    _embedded = !hasCaBundle() && hasEmbeddedCaBundle();
+    if (!_embedded) _file = LittleFS.open(CA_BUNDLE_FILENAME, "r");
     uint32_t first = 0;
-    if (!_file || !read(0, reinterpret_cast<uint8_t*>(&first), sizeof(first)))
+    if ((!_embedded && !_file) ||
+        !read(0, reinterpret_cast<uint8_t*>(&first), sizeof(first)))
       return false;
 
     // The first certificate is stored directly after the list of offsets
@@ -219,7 +240,7 @@ int verifyCertificate(void*, mbedtls_x509_crt* crt, int depth,
   if ((*flags & ~MBEDTLS_X509_BADCERT_BAD_MD) ==
       MBEDTLS_X509_BADCERT_NOT_TRUSTED) {
     if ((hasCaCustom() && checkCustom(crt)) ||
-        (hasCaBundle() && checkBundle(crt)))
+        ((hasCaBundle() || hasEmbeddedCaBundle()) && checkBundle(crt)))
       *flags = 0;
   }
 
@@ -250,7 +271,7 @@ esp_err_t attachBundle(void* conf) {
 }  // namespace
 
 void SecureClient::setupValidation() {
-  if (!hasCaBundle() && !hasCaCustom()) {
+  if (!hasCaBundle() && !hasCaCustom() && !hasEmbeddedCaBundle()) {
     Log.notice(
         F("CERT: No certificates installed, server is not validated." CR));
     setInsecure();

@@ -598,6 +598,18 @@ esp_err_t BaseWebServer::webHandleLanguageFileDownload(
   Log.notice(F("WEB : File download requested for %s." CR), file.c_str());
 
   if (!LittleFS.exists(file)) {
+    for (size_t i = 0; i < _embeddedLanguageCount; i++) {
+      const EmbeddedFile &embedded = _embeddedLanguages[i];
+      if (file.equals(embedded.name)) {
+        Log.notice(F("WEB : Sending %s (Memory)." CR), file.c_str());
+        response->setCode(200);
+        response->setContentType("application/octet-stream");
+        response->setContent(embedded.start,
+                             static_cast<size_t>(embedded.end - embedded.start));
+        return response->send();
+      }
+    }
+
     Log.warning(F("WEB : File %s does not exist, returning 404." CR),
                 file.c_str());
     return response->send(404);
